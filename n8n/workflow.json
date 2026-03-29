@@ -1,0 +1,112 @@
+{
+  "name": "Resume Tailor AI Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "resume-tailor",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-node",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "resume",
+              "name": "resume_text",
+              "value": "={{ $json.body.resume_text }}",
+              "type": "string"
+            },
+            {
+              "id": "jd",
+              "name": "job_description",
+              "value": "={{ $json.body.job_description }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-fields",
+      "name": "Set Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [470, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"system_instruction\": {\n    \"parts\": [{\n      \"text\": \"You are an expert resume writer and career coach. Tailor the following resume to match the job description.\\n\\nRules:\\n1. Keep all factual information (name, contact, education dates, company names) EXACTLY the same.\\n2. Rewrite the professional summary to align with the job.\\n3. Reorder and rephrase experience bullets to highlight relevant skills.\\n4. Add relevant keywords naturally.\\n5. Emphasize transferable skills.\\n6. Keep it concise.\\n7. Do NOT fabricate experiences.\\n8. Prioritize skills from the job description.\\n\\nReturn ONLY valid JSON with this structure:\\n{\\n  \\\"name\\\": \\\"Full Name\\\",\\n  \\\"email\\\": \\\"email\\\",\\n  \\\"phone\\\": \\\"phone\\\",\\n  \\\"linkedin\\\": \\\"url or empty\\\",\\n  \\\"location\\\": \\\"city, state\\\",\\n  \\\"summary\\\": \\\"Tailored summary\\\",\\n  \\\"experience\\\": [{\\\"title\\\": \\\"\\\", \\\"company\\\": \\\"\\\", \\\"location\\\": \\\"\\\", \\\"dates\\\": \\\"\\\", \\\"bullets\\\": []}],\\n  \\\"education\\\": [{\\\"degree\\\": \\\"\\\", \\\"institution\\\": \\\"\\\", \\\"dates\\\": \\\"\\\", \\\"details\\\": \\\"\\\"}],\\n  \\\"skills\\\": [],\\n  \\\"certifications\\\": [],\\n  \\\"projects\\\": [{\\\"name\\\": \\\"\\\", \\\"description\\\": \\\"\\\", \\\"technologies\\\": \\\"\\\"}]\\n}\"\n    }]\n  },\n  \"contents\": [{\n    \"parts\": [{\n      \"text\": \"Resume:\\n{{ $json.resume_text }}\\n\\n---\\n\\nJob Description:\\n{{ $json.job_description }}\"\n    }]\n  }],\n  \"generationConfig\": {\n    \"temperature\": 0.4,\n    \"responseMimeType\": \"application/json\"\n  }\n}",
+        "options": {}
+      },
+      "id": "gemini-node",
+      "name": "Gemini AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [690, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\n\n// Gemini returns candidates[0].content.parts[0].text\nlet content = response.candidates?.[0]?.content?.parts?.[0]?.text || JSON.stringify(response);\n\n// Parse the JSON from the AI response\ntry {\n  const parsed = JSON.parse(content);\n  return [{ json: parsed }];\n} catch (e) {\n  // Try to extract JSON from markdown code blocks\n  const match = content.match(/```(?:json)?\\s*([\\s\\S]*?)```/);\n  if (match) {\n    return [{ json: JSON.parse(match[1].trim()) }];\n  }\n  throw new Error('Failed to parse AI response as JSON: ' + content.substring(0, 200));\n}\n"
+      },
+      "id": "parse-response",
+      "name": "Parse Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [910, 300]
+    },
+    {
+      "parameters": {},
+      "id": "respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1130, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [{ "node": "Set Fields", "type": "main", "index": 0 }]
+      ]
+    },
+    "Set Fields": {
+      "main": [
+        [{ "node": "Gemini AI", "type": "main", "index": 0 }]
+      ]
+    },
+    "Gemini AI": {
+      "main": [
+        [{ "node": "Parse Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Parse Response": {
+      "main": [
+        [{ "node": "Respond to Webhook", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [],
+  "pinData": {}
+}
